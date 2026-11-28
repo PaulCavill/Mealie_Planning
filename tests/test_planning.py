@@ -388,22 +388,30 @@ def test_replace_day_adds_before_it_deletes_and_checks_the_recipe(library):
     assert [e["recipe"]["name"] for e in library.mealplans if e["date"] == target.isoformat()] == ["Recipe 05"]
 
 
-def test_remove_day_deletes_the_dinner_and_keeps_other_entries(library):
+def test_remove_day_deletes_only_the_named_dinner(library):
     target = START + timedelta(days=2)
     dinner = library.add_plan(target, library.recipes["recipe-00"])
+    second = library.add_plan(target, library.recipes["recipe-01"])  # a day with two dinners
     lunch = library.add_plan(target, entry_type="lunch", title="Leftovers")
+    elsewhere = library.add_plan(target + timedelta(days=1), library.recipes["recipe-02"])
     on_day = lambda: [e["id"] for e in library.mealplans if e["date"] == target.isoformat()]  # noqa: E731
 
     library.fail_delete_ids.add(dinner["id"])
     with pytest.raises(PlanningError, match="could not be removed"):
-        planning.remove_day(library, target)
-    assert on_day() == [dinner["id"], lunch["id"]]
+        planning.remove_day(library, target, dinner["id"])
+    assert on_day() == [dinner["id"], second["id"], lunch["id"]]
     library.fail_delete_ids.clear()
 
-    result = planning.remove_day(library, target)
-    assert result["removed"]["recipe_name"] == "Recipe 00" and on_day() == [lunch["id"]]
-    with pytest.raises(PlanningError, match="no dinner planned"):
-        planning.remove_day(library, target)
+    for not_a_dinner_here in (lunch["id"], elsewhere["id"], "no-such-id"):
+        with pytest.raises(PlanningError, match="no longer planned"):
+            planning.remove_day(library, target, not_a_dinner_here)
+    assert library.writes() == [("DELETE", f"/api/households/mealplans/{dinner['id']}")]
+
+    result = planning.remove_day(library, target, dinner["id"])
+    assert result["removed"]["recipe_name"] == "Recipe 00" and on_day() == [second["id"], lunch["id"]]
+    with pytest.raises(PlanningError, match="no longer planned"):  # a stale page asks again
+        planning.remove_day(library, target, dinner["id"])
+    assert on_day() == [second["id"], lunch["id"]]
 
 
 def test_shopping_list_scales_kept_dinners_for_the_household(mealie):

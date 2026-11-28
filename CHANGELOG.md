@@ -8,7 +8,11 @@ The repository has no git tags yet. The version numbers below are labels for the
 
 ### Added
 
-- **Remove a planned dinner.** Each upcoming day on the Plan calendar that has a dinner now has a **Remove** button next to **Swap**. It asks you to confirm, then deletes that dinner from Mealie and leaves the day empty. Other entries on the day, such as a lunch, are kept.
+- **Remove a planned dinner.** Each upcoming day on the Plan calendar that has a dinner now has a **Remove** button next to **Swap**. It asks you to confirm, then deletes that dinner from Mealie and leaves the day empty. Only the dinner named in the confirmation is deleted; other entries on the day, such as a lunch or a second dinner, are kept.
+
+### Fixed
+
+- **Past days can no longer be changed from a stale page.** Swap and Remove now refuse a day that is already in the past, for example from a Plan page left open overnight.
 
 ## [2.0.0] - 2026-11-14
 

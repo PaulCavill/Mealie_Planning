@@ -655,21 +655,28 @@ def replace_day(client: MealieClient, target_date: date, recipe_id: str) -> dict
     }
 
 
-def remove_day(client: MealieClient, target_date: date) -> dict:
-    """Delete the dinner planned on `target_date`, leaving the day empty.
+def remove_day(client: MealieClient, target_date: date, entry_id: str | int) -> dict:
+    """Delete one dinner, the meal plan entry `entry_id`, from `target_date`.
 
-    Other entries on that day (lunch, side, ...) are left alone. Raises
-    PlanningError if there is no dinner to remove or Mealie refuses the delete.
+    Mealie numbers meal plan entries, so the id is compared as text: it comes
+    back from a web form as a string.
+
+    Only that entry is deleted: a second dinner on the same day, and other
+    entries (lunch, side, ...), are left alone. Raises PlanningError if that
+    dinner is no longer on that day (the page was out of date) or Mealie
+    refuses the delete.
 
     Returns {"date", "removed": <entry>}.
     """
-    dinners = _dinners(client, target_date, target_date)
-    if not dinners:
-        raise PlanningError(f"There is no dinner planned on {target_date:%A} {target_date.day} {target_date:%B} to remove.")
-    removed = [_entry_view(e) for e in dinners]
-    for entry, view in zip(dinners, removed):
-        try:
-            client.delete_meal_plan_entry(entry["id"])
-        except Exception as e:
-            raise PlanningError(f"{view['recipe_name']} could not be removed ({_reason(e)}).") from e
-    return {"date": target_date.isoformat(), "removed": removed[0]}
+    entry = next((e for e in _dinners(client, target_date, target_date) if str(e.get("id")) == str(entry_id)), None)
+    if entry is None:
+        raise PlanningError(
+            f"That dinner is no longer planned on {target_date:%A} {target_date.day} {target_date:%B}. "
+            "Reload the page to see the current plan."
+        )
+    removed = _entry_view(entry)
+    try:
+        client.delete_meal_plan_entry(entry["id"])
+    except Exception as e:
+        raise PlanningError(f"{removed['recipe_name']} could not be removed ({_reason(e)}).") from e
+    return {"date": target_date.isoformat(), "removed": removed}

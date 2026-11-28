@@ -155,7 +155,7 @@ def swap_picker(request: Request, date: str, q: str = "", effort: str = "", star
 def swap(request: Request, date: str = Form(...), recipe_id: str = Form(...), start: str = Form("")):
     client = deps.get_client()
     settings = deps.get_settings()
-    target = _parse_date(date)
+    target = _not_past(_parse_date(date))
     planning.replace_day(client, target, recipe_id)
     if not deps.is_htmx(request):
         return RedirectResponse("/" + (f"?start={start}" if start else ""), status_code=303)
@@ -167,11 +167,11 @@ def swap(request: Request, date: str = Form(...), recipe_id: str = Form(...), st
 
 
 @router.post("/plan/remove")
-def remove(request: Request, date: str = Form(...), start: str = Form("")):
+def remove(request: Request, date: str = Form(...), entry_id: str = Form(...), start: str = Form("")):
     client = deps.get_client()
     settings = deps.get_settings()
-    target = _parse_date(date)
-    planning.remove_day(client, target)
+    target = _not_past(_parse_date(date))
+    planning.remove_day(client, target, entry_id)
     if not deps.is_htmx(request):
         return RedirectResponse("/" + (f"?start={start}" if start else ""), status_code=303)
     today = _today()
@@ -183,6 +183,15 @@ def remove(request: Request, date: str = Form(...), start: str = Form("")):
 
 def _today() -> date:
     return date.today()
+
+
+def _not_past(day: date) -> date:
+    """Past days are history (the variety rules read them), so they can't be
+    changed here even from a page that was left open overnight."""
+    if day < _today():
+        raise PlanningError(f"{deps._day_long(day)} is in the past, so its dinner can't be changed here. "
+                            "Reload the page to see the current plan.")
+    return day
 
 
 # --- generate: preview ---------------------------------------------------------
