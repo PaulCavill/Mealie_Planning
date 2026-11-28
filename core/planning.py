@@ -653,3 +653,23 @@ def replace_day(client: MealieClient, target_date: date, recipe_id: str) -> dict
         "entry_id": entry.get("id"),
         "recipe_id": recipe_id,
     }
+
+
+def remove_day(client: MealieClient, target_date: date) -> dict:
+    """Delete the dinner planned on `target_date`, leaving the day empty.
+
+    Other entries on that day (lunch, side, ...) are left alone. Raises
+    PlanningError if there is no dinner to remove or Mealie refuses the delete.
+
+    Returns {"date", "removed": <entry>}.
+    """
+    dinners = _dinners(client, target_date, target_date)
+    if not dinners:
+        raise PlanningError(f"There is no dinner planned on {target_date:%A} {target_date.day} {target_date:%B} to remove.")
+    removed = [_entry_view(e) for e in dinners]
+    for entry, view in zip(dinners, removed):
+        try:
+            client.delete_meal_plan_entry(entry["id"])
+        except Exception as e:
+            raise PlanningError(f"{view['recipe_name']} could not be removed ({_reason(e)}).") from e
+    return {"date": target_date.isoformat(), "removed": removed[0]}

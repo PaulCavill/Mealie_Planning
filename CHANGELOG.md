@@ -6,7 +6,9 @@ The repository has no git tags yet. The version numbers below are labels for the
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- **Remove a planned dinner.** Each upcoming day on the Plan calendar that has a dinner now has a **Remove** button next to **Swap**. It asks you to confirm, then deletes that dinner from Mealie and leaves the day empty. Other entries on the day, such as a lunch, are kept.
 
 ## [2.0.0] - 2026-11-14
 

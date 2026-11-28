@@ -1,5 +1,5 @@
 """Plan: the calendar, generating a plan (preview -> adjust -> save) and
-swapping one day's dinner."""
+swapping or removing one day's dinner."""
 from __future__ import annotations
 
 from datetime import date, timedelta
@@ -157,6 +157,21 @@ def swap(request: Request, date: str = Form(...), recipe_id: str = Form(...), st
     settings = deps.get_settings()
     target = _parse_date(date)
     planning.replace_day(client, target, recipe_id)
+    if not deps.is_htmx(request):
+        return RedirectResponse("/" + (f"?start={start}" if start else ""), status_code=303)
+    today = _today()
+    return deps.render(request, "plan/_calendar.html", {
+        "cal": _calendar(client, settings, _calendar_start(settings, start or None, today), today),
+        "changed": target.isoformat(),
+    })
+
+
+@router.post("/plan/remove")
+def remove(request: Request, date: str = Form(...), start: str = Form("")):
+    client = deps.get_client()
+    settings = deps.get_settings()
+    target = _parse_date(date)
+    planning.remove_day(client, target)
     if not deps.is_htmx(request):
         return RedirectResponse("/" + (f"?start={start}" if start else ""), status_code=303)
     today = _today()

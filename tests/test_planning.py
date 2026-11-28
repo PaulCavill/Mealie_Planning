@@ -388,6 +388,24 @@ def test_replace_day_adds_before_it_deletes_and_checks_the_recipe(library):
     assert [e["recipe"]["name"] for e in library.mealplans if e["date"] == target.isoformat()] == ["Recipe 05"]
 
 
+def test_remove_day_deletes_the_dinner_and_keeps_other_entries(library):
+    target = START + timedelta(days=2)
+    dinner = library.add_plan(target, library.recipes["recipe-00"])
+    lunch = library.add_plan(target, entry_type="lunch", title="Leftovers")
+    on_day = lambda: [e["id"] for e in library.mealplans if e["date"] == target.isoformat()]  # noqa: E731
+
+    library.fail_delete_ids.add(dinner["id"])
+    with pytest.raises(PlanningError, match="could not be removed"):
+        planning.remove_day(library, target)
+    assert on_day() == [dinner["id"], lunch["id"]]
+    library.fail_delete_ids.clear()
+
+    result = planning.remove_day(library, target)
+    assert result["removed"]["recipe_name"] == "Recipe 00" and on_day() == [lunch["id"]]
+    with pytest.raises(PlanningError, match="no dinner planned"):
+        planning.remove_day(library, target)
+
+
 def test_shopping_list_scales_kept_dinners_for_the_household(mealie):
     for i in range(10):
         mealie.add_recipe(f"Meal {i}", ingredients=[f"thing {i}"])

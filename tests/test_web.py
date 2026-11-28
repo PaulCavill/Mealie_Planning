@@ -231,6 +231,19 @@ def test_swap_replaces_a_planned_dinner(web, mealie):
     assert now["recipe"]["id"] == replacement["id"] and now["id"] != entry["id"]
 
 
+def test_remove_clears_a_planned_dinner(web, mealie):
+    today = date.today()
+    entry = next(e for e in mealie.list_meal_plans(today, None) if e["entryType"] == "dinner" and e.get("recipe"))
+    assert "Remove the dinner on" in web.get("/").text
+
+    removed = web.post("/plan/remove", data={"date": entry["date"]}, headers=HTMX)
+    assert removed.status_code == 200 and removed.text.lstrip().startswith('<section id="calendar"')
+    assert entry["date"] not in dinners(mealie, [entry["date"]])
+
+    again = web.post("/plan/remove", data={"date": entry["date"]}, headers=HTMX)
+    assert "no dinner planned" in again.text
+
+
 def test_swap_with_an_unknown_recipe_leaves_the_dinner_in_place(web, mealie):
     today = date.today()
     entry = next(e for e in mealie.list_meal_plans(today, None) if e["entryType"] == "dinner" and e.get("recipe"))

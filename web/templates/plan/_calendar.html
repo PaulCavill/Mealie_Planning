@@ -40,6 +40,7 @@
         {% if not day.is_past %}
         <div class="day-actions">
           <button type="button" class="btn btn-small" hx-get="/plan/swap" hx-vals='{{ {"date": day.iso, "start": cal.start} | tojson }}' hx-target="#modal-body" aria-label="Swap the dinner on {{ day.date | day_long }}">{{ icon("swap") }}<span>Swap</span></button>
+          <button type="button" class="btn btn-small btn-ghost" hx-post="/plan/remove" hx-vals='{{ {"date": day.iso, "start": cal.start} | tojson }}' hx-target="#calendar" hx-swap="outerHTML" hx-confirm="Remove {{ d.recipe_name }} from {{ day.date | day_long }}? The day will be left empty." aria-label="Remove the dinner on {{ day.date | day_long }}">{{ icon("trash") }}<span>Remove</span></button>
         </div>
         {% endif %}
         {% else %}
