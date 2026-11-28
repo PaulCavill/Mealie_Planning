@@ -18,8 +18,10 @@
     <header class="week-head">
       <h2>{% if week.is_current %}This week{% else %}Week of {{ week.start | day_short }}{% endif %}</h2>
       <span class="muted">{{ week.start | day_short }} – {{ week.end | day_short }} · {{ week.planned }} dinner{{ "" if week.planned == 1 else "s" }}</span>
-      {% if week.planned and not week.is_past %}
-      <button type="button" class="btn btn-small btn-ghost week-list" hx-post="/plan/shopping-list" hx-vals='{{ {"week": week.start.isoformat(), "start": cal.start} | tojson }}' hx-target="#toast" hx-swap="innerHTML" hx-confirm="Build the shopping list for {{ week.start | day_short }} – {{ week.end | day_short }} from the {{ week.planned }} dinner{{ '' if week.planned == 1 else 's' }} on the calendar? If &quot;{{ week.list_name }}&quot; is already in Mealie it is replaced, and anything ticked off or added to it by hand is lost." aria-label="Build the shopping list for {{ week.start | day_short }} – {{ week.end | day_short }}">{{ icon("cart") }}<span>Shopping list</span></button>
+      {% if week.list_dinners %}
+      {% set span = (week.start | day_short) ~ " – " ~ (week.end | day_short) %}
+      {% set n = week.list_dinners ~ (" dinner" if week.list_dinners == 1 else " dinners") %}
+      <button type="button" class="btn btn-small btn-ghost week-list" hx-post="/plan/shopping-list" hx-vals='{{ {"week": week.start.isoformat(), "start": cal.start} | tojson }}' hx-target="#calendar" hx-swap="outerHTML" hx-sync="this:drop" hx-disabled-elt="this" hx-confirm="Build the shopping list for {{ span }} from {% if week.list_from_today %}the {{ n }} from today onward? Dinners earlier in the week are left off.{% else %}the {{ n }} on the calendar?{% endif %}{% if week.list_replaces %} This replaces {{ week.list_replaces }} in Mealie, and anything ticked off or added to it by hand is lost.{% endif %}" aria-label="Build the shopping list for {{ span }}">{{ icon("cart") }}<span>Shopping list</span></button>
       {% endif %}
     </header>
     <ol class="week-grid">
@@ -64,3 +66,6 @@
   </section>
   {% endfor %}
 </section>
+{% if toast %}
+<div id="toast" hx-swap-oob="innerHTML">{% with kind = toast.kind, message = toast.message %}{% include "_toast.html" %}{% endwith %}</div>
+{% endif %}

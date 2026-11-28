@@ -33,6 +33,7 @@ class FakeMealie(MealieClient):
         self.fail_put_slugs = set()  # recipe slugs whose PUT/PATCH is refused
         self.fail_plan_dates = set()  # ISO dates on which adding a meal plan entry is refused
         self.fail_delete_ids = set()  # ids whose DELETE is refused
+        self.fail_list_recipe_ids = set()  # recipe ids that can't be added to a shopping list
         self.fail_parser = False  # the ingredient parser answers with an error
         self.on_parse = None  # called while the parser "runs" (to simulate a concurrent edit)
         self.parser_inputs = []  # every line sent to the parser
@@ -167,6 +168,8 @@ class FakeMealie(MealieClient):
         m = re.fullmatch(r"/api/households/shopping/lists/([^/]+)/recipe", path)
         if m:
             for req in json:
+                if req["recipeId"] in self.fail_list_recipe_ids:
+                    raise RuntimeError("500 Server Error")
                 recipe = next(r for r in self.recipes.values() if r["id"] == req["recipeId"])
                 for ing in recipe["recipeIngredient"]:
                     self.shopping_items.append({

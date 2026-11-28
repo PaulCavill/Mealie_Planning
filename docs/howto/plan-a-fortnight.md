@@ -52,4 +52,6 @@ Swapping changes the meal plan only. A shopping list that was already created is
 
 ## 8. Rebuild a week's shopping list
 
-After changing a week, click **Shopping list** next to that week's heading on the calendar and confirm. The list for that week (for example "Week of 28 Nov 2026") is built again from the dinners now on the calendar, on any day of the week. Nothing is planned, so empty days stay empty. The old list is replaced, so anything you ticked off or added to it by hand is lost.
+After changing a week, click **Shopping list** next to that week's heading on the calendar and confirm. The list for that week is built again from the dinners now on the calendar, on any day of the week. Nothing is planned, so empty days stay empty. For the current week, dinners on days before today are left off.
+
+The confirmation names the list it will replace (for example "Week of 28 Nov 2026"). Anything you ticked off or added to that list by hand is lost. The old list is deleted only after the new one has been built, so if Mealie fails part-way the old list is still there.

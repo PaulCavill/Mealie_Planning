@@ -8,6 +8,8 @@
   </div>
 </div>
 
+{% if notice %}<div class="alert alert-ok" role="status">{{ notice }}</div>{% endif %}
+
 {% if draft %}
 <div class="alert alert-info" role="status">
   <strong>You have an unsaved plan preview</strong>
