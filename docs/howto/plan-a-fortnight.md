@@ -51,3 +51,9 @@ Plans change. Click **Swap** on any day that is not in the past, then pick a rep
 To leave a day with no dinner, click **Remove** under **Swap** and confirm. The dinner is deleted from Mealie and the day shows **Add** again.
 
 Swapping and removing change the meal plan only. A shopping list that was already created is not updated.
+
+## 8. Rebuild a week's shopping list
+
+After changing a week, click **Shopping list** next to that week's heading on the calendar and confirm. The list for that week is built again from the dinners now on the calendar, on any day of the week. Nothing is planned, so empty days stay empty. For the current week, dinners on days before today are left off.
+
+The confirmation names the list it will replace (for example "Week of 28 Nov 2026"). Anything you ticked off or added to that list by hand is lost. The old list is deleted only after the new one has been built, so if Mealie fails part-way the old list is still there.

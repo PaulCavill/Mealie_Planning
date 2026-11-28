@@ -87,6 +87,11 @@ def finished(location: str) -> dict:
     return job
 
 
+def planning_week_start(day: date) -> date:
+    """The configured week start on or before `day` (default settings)."""
+    return day - timedelta(days=(day.weekday() - load_settings().week_start_day) % 7)
+
+
 def dinners(mealie, days: list[str]) -> dict:
     entries = mealie.list_meal_plans(date.fromisoformat(min(days)), date.fromisoformat(max(days)))
     return {e["date"]: e for e in entries if e["entryType"] == "dinner"}
@@ -257,6 +262,102 @@ def test_past_days_cannot_be_removed_or_swapped(web, mealie):
     refused = web.post("/plan/swap", data={"date": day, "recipe_id": mealie.list_dinner_recipes()[1]["id"]}, headers=HTMX)
     assert "is in the past" in refused.text
     assert dinners(mealie, [day])[day]["id"] == entry["id"]
+
+
+def _upcoming_dinner(mealie):
+    today = date.today()
+    return next(e for e in mealie.list_meal_plans(today, None) if e["entryType"] == "dinner" and e.get("recipe"))
+
+
+def _week_lists(mealie):
+    return sorted(sl["name"] for sl in mealie.list_shopping_lists() if sl["name"].startswith("Week of "))
+
+
+def test_rebuild_shopping_list_for_a_week(web, mealie):
+    entry = _upcoming_dinner(mealie)
+    before = _week_lists(mealie)
+    page = web.get("/").text
+    assert "Build the shopping list for" in page and "This replaces" not in page
+
+    built = web.post("/plan/shopping-list", data={"week": entry["date"]}, headers=HTMX)
+    assert built.status_code == 200 and built.text.lstrip().startswith('<section id="calendar"')
+    assert 'hx-swap-oob="innerHTML"' in built.text and "toast-ok" in built.text and "built from" in built.text
+    after = _week_lists(mealie)
+    assert len(after) == len(before) + 1
+    new = (set(after) - set(before)).pop()
+    assert f"This replaces \u201c{new}\u201d in Mealie" in built.text  # the next click says what it replaces
+
+    again = web.post("/plan/shopping-list", data={"week": entry["date"]}, headers=HTMX)
+    assert "toast-ok" in again.text and _week_lists(mealie) == after  # replaced, not duplicated
+
+
+def test_rebuild_shopping_list_replaces_the_list_a_plan_made_for_another_day_of_the_week(web, mealie):
+    entry = _upcoming_dinner(mealie)
+    week_start = planning_week_start(date.fromisoformat(entry["date"]))
+    odd = f"Week of {(week_start + timedelta(days=2)).strftime('%d %b %Y')}"
+    if odd not in _week_lists(mealie):
+        mealie.create_shopping_list(odd)
+    assert f"This replaces \u201c{odd}\u201d" in web.get("/").text
+
+    web.post("/plan/shopping-list", data={"week": entry["date"]}, headers=HTMX)
+    assert odd not in _week_lists(mealie)
+    assert f"Week of {week_start.strftime('%d %b %Y')}" in _week_lists(mealie)
+
+
+def test_rebuild_shopping_list_without_htmx_says_what_it_did(web, mealie):
+    entry = _upcoming_dinner(mealie)
+    posted = web.post("/plan/shopping-list", data={"week": entry["date"]}, follow_redirects=False)
+    assert posted.status_code == 303 and "built=" in posted.headers["location"]
+    page = web.get(posted.headers["location"]).text
+    assert "alert-ok" in page and "built from" in page
+    assert "alert-ok" not in web.get("/?built=not-a-date").text
+
+
+def test_rebuild_shopping_list_refuses_a_past_week_and_a_second_rebuild_at_once(web, mealie):
+    from web.routes import plan as plan_routes
+
+    past = (date.today() - timedelta(days=14)).isoformat()
+    refused = web.post("/plan/shopping-list", data={"week": past}, headers=HTMX)
+    assert "is in the past" in refused.text and refused.headers["HX-Retarget"] == "#toast"
+
+    entry = _upcoming_dinner(mealie)
+    before = _week_lists(mealie)
+    with plan_routes._list_lock:  # a rebuild is already running
+        busy = web.post("/plan/shopping-list", data={"week": entry["date"]}, headers=HTMX)
+    assert "already being built" in busy.text and _week_lists(mealie) == before
+
+
+def test_shopping_list_button_counts_only_recipe_dinners_from_today(web, mealie):
+    today = date.today()
+    far = today + timedelta(days=70)  # a week with nothing in it
+    week_start = planning_week_start(far)
+    page = lambda: web.get(f"/?start={week_start.isoformat()}").text  # noqa: E731
+    marker = f'"week": "{week_start.isoformat()}"'
+    assert marker not in page()
+
+    mealie.add_meal_plan_entry(plan_date=far, entry_type="dinner", title="Eat out")  # a note: nothing to buy
+    assert marker not in page()
+    recipe = mealie.list_dinner_recipes()[0]
+    mealie.add_meal_plan_entry(plan_date=far, entry_type="dinner", recipe_id=recipe["id"])
+    text = page()
+    assert marker in text and "from the 1 dinner on the calendar?" in text
+
+
+def test_shopping_list_confirm_leaves_off_days_already_gone(web, mealie):
+    from web import deps
+    from web.routes import plan as plan_routes
+
+    settings = load_settings()
+    week_start = planning_week_start(date.today() + timedelta(days=84))
+    recipe = mealie.list_dinner_recipes()[0]
+    for offset in (0, 1, 4):
+        mealie.add_meal_plan_entry(plan_date=week_start + timedelta(days=offset), entry_type="dinner", recipe_id=recipe["id"])
+
+    midweek = week_start + timedelta(days=2)  # "today" is the third day of that week
+    cal = plan_routes._calendar(mealie, settings, week_start, midweek)
+    assert cal["weeks"][0]["planned"] == 3 and cal["weeks"][0]["list_dinners"] == 1
+    html = deps.templates.get_template("plan/_calendar.html").render(cal=cal)
+    assert "from the 1 dinner from today onward? Dinners earlier in the week are left off." in html
 
 
 def test_swap_with_an_unknown_recipe_leaves_the_dinner_in_place(web, mealie):

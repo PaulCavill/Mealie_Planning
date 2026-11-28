@@ -381,6 +381,16 @@ def shopping_lists_to_replace(client: MealieClient, preview: dict) -> list[str]:
     return [name for name in wanted if name in existing]
 
 
+def shopping_lists_for_week(lists: list[dict], week_start: date) -> list[dict]:
+    """The lists among `lists` that belong to the seven days from `week_start`.
+
+    A plan may start on any weekday and names its list after that day, so a
+    calendar week's list can be called "Week of" any of its seven days.
+    """
+    names = {shopping_list_name(week_start + timedelta(days=i)) for i in range(7)}
+    return [sl for sl in lists if sl.get("name") in names]
+
+
 def _build_shopping_list(
     client: MealieClient,
     settings: Settings,
@@ -388,28 +398,98 @@ def _build_shopping_list(
     entries: list[dict],
     progress: Progress | None,
     kept_scales: dict[str, float] | None = None,
+    replace: list[dict] | None = None,
 ) -> dict:
-    """`kept_scales` maps a date to the scale factor of the dinner already in
-    Mealie on that day; kept days carry no scale_factor of their own."""
+    """Build the list, then delete the lists it replaces: `replace`, or every
+    list of the same name. The old lists go only once the new one is complete,
+    and a new list that fails part-way is deleted again, so a failure never
+    costs the list someone is shopping from.
+
+    `kept_scales` maps a date to the scale factor of the dinner already in
+    Mealie on that day; kept days carry no scale_factor of their own.
+
+    The result's "undeleted" names any old list Mealie refused to delete.
+    """
     kept_scales = kept_scales or {}
     name = shopping_list_name(week_start)
-    for existing in client.list_shopping_lists():
-        if existing.get("name") == name:
-            client.delete_shopping_list(existing["id"])
-            if progress:
-                progress(f"Deleted existing shopping list: {name}")
-            break
+    if replace is None:
+        replace = [sl for sl in client.list_shopping_lists() if sl.get("name") == name]
 
     list_id = client.create_shopping_list(name)["id"]
-    for entry in entries:
-        if entry.get("recipe_id"):
-            scale = entry.get("scale_factor") or kept_scales.get(entry.get("date")) or settings.scale_factor(None)
-            client.add_recipe_to_list(list_id, entry["recipe_id"], scale=scale)
-
-    removed = remove_pantry_staples(client, settings, list_id)
+    try:
+        for entry in entries:
+            if entry.get("recipe_id"):
+                scale = entry.get("scale_factor") or kept_scales.get(entry.get("date")) or settings.scale_factor(None)
+                client.add_recipe_to_list(list_id, entry["recipe_id"], scale=scale)
+        removed = remove_pantry_staples(client, settings, list_id)
+    except Exception:
+        try:  # don't leave half a list behind
+            client.delete_shopping_list(list_id)
+        except Exception:
+            pass
+        raise
     if removed and progress:
         progress(f"Removed {removed} pantry staple(s) from shopping list.")
-    return {"shopping_list_id": list_id, "shopping_list_name": name, "staples_removed": removed}
+
+    undeleted = []
+    for old in replace:
+        try:
+            client.delete_shopping_list(old["id"])
+        except Exception:
+            undeleted.append(old.get("name"))
+            continue
+        if progress:
+            progress(f"Deleted existing shopping list: {old.get('name')}")
+    return {"shopping_list_id": list_id, "shopping_list_name": name, "staples_removed": removed,
+            "undeleted": undeleted}
+
+
+def rebuild_shopping_list(
+    client: MealieClient,
+    settings: Settings,
+    week_start: date,
+    from_date: date | None = None,
+    progress: Progress | None = None,
+) -> dict:
+    """Build the shopping list for the week starting `week_start` from the
+    dinners in Mealie for those seven days, replacing that week's list.
+
+    Unlike saving a plan, this plans nothing: it uses every dinner already in
+    the week, on any weekday, and leaves empty days empty. Days before
+    `from_date` are left off (dinners already eaten). Each dinner is scaled
+    for the household from its recipe's servings. Every list belonging to the
+    week is replaced, whichever of its days the list is named after. Raises
+    PlanningError if there are no dinners to shop for, or if the list could
+    not be built (the old list is then still in place).
+
+    Returns {"shopping_list_id", "shopping_list_name", "staples_removed",
+             "dinners", "replaced": [names], "undeleted": [names]}.
+    """
+    week_end = week_start + timedelta(days=6)
+    first = max(week_start, from_date) if from_date else week_start
+    label = week_start.strftime("%d %b %Y")
+    entries = []
+    for e in sorted(_dinners(client, first, week_end), key=lambda e: e["date"]):
+        recipe = e.get("recipe") or {}
+        if not recipe.get("id"):
+            continue  # a note with no recipe has no ingredients
+        entries.append({"date": e["date"], "recipe_id": recipe["id"],
+                        "scale_factor": settings.scale_factor(recipe.get("recipeServings"))})
+    if not entries:
+        rest = " from today onward" if first > week_start else ""
+        raise PlanningError(
+            f"There are no dinners with a recipe in the week of {label}{rest}, "
+            "so there is nothing to put on a shopping list."
+        )
+    replace = shopping_lists_for_week(client.list_shopping_lists(), week_start)
+    try:
+        result = _build_shopping_list(client, settings, week_start, entries, progress, replace=replace)
+    except Exception as e:
+        kept = " The existing list was left as it was." if replace else ""
+        raise PlanningError(
+            f"The shopping list for the week of {label} could not be built ({_reason(e)}).{kept}"
+        ) from e
+    return {**result, "dinners": len(entries), "replaced": [sl.get("name") for sl in replace]}
 
 
 def _reason(error: Exception) -> str:
@@ -542,13 +622,20 @@ def commit_plan(
     if create_shopping_list:
         for result in weeks:
             week_start = date.fromisoformat(result["week_start"])
+            label = week_start.strftime("%d %b %Y")
             try:
-                result.update(_build_shopping_list(client, settings, week_start, result["entries"], progress, kept_scales))
+                built = _build_shopping_list(client, settings, week_start, result["entries"], progress, kept_scales)
             except Exception as e:
                 warnings.append({"date": None,
-                                 "message": f"The shopping list for the week of {week_start.strftime('%d %b %Y')} "
-                                            f"could not be built ({_reason(e)}). The dinners are saved; check the "
-                                            "list in Mealie, or generate a plan for that week again to rebuild it."})
+                                 "message": f"The shopping list for the week of {label} could not be built "
+                                            f"({_reason(e)}). The dinners are saved, and any list already in Mealie "
+                                            "was left as it was. Use Shopping list on the Plan calendar to try again."})
+                continue
+            if built.pop("undeleted"):
+                warnings.append({"date": None,
+                                 "message": f"The shopping list for the week of {label} was built, but the older "
+                                            "list of the same name could not be deleted. Delete it in Mealie."})
+            result.update(built)
 
     return {"weeks": weeks, "created": created, "failed": failed, "deleted": deleted, "warnings": warnings}
 

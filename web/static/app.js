@@ -44,6 +44,14 @@
     }
   });
 
+  // A toast sent alongside another swap (out of band) fades the same way.
+  document.body.addEventListener("htmx:oobAfterSwap", function (event) {
+    if (event.detail.target && event.detail.target.id === "toast") {
+      window.clearTimeout(toastTimer);
+      toastTimer = window.setTimeout(function () { toast.innerHTML = ""; }, 12000);
+    }
+  });
+
   // A toast can't be seen behind an open dialog, so close the dialog first.
   document.body.addEventListener("htmx:beforeSwap", function (event) {
     if (event.detail.target && event.detail.target.id === "toast") closeModal();

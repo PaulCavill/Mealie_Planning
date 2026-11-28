@@ -232,8 +232,26 @@ def test_a_failed_delete_or_shopping_list_is_a_warning_not_a_crash(library):
     result = planning.commit_plan(library, SETTINGS, p, create_shopping_list=True)
     assert result["created"] == 10 and result["deleted"] == [] and result["failed"] == []
     messages = [w["message"] for w in result["warnings"]]
-    assert any("two dinners" in m for m in messages) and any("shopping list" in m for m in messages)
+    assert any("two dinners" in m for m in messages)
+    assert any("older list of the same name could not be deleted" in m for m in messages)
+    # The new list is built before the old one is touched, so both weeks have one.
+    assert all("shopping_list_id" in week and "undeleted" not in week for week in result["weeks"])
+    assert "stuck" in {sl["id"] for sl in library.shopping_lists}
+
+
+def test_a_shopping_list_that_fails_part_way_leaves_the_old_list_alone(library):
+    p = preview(library)
+    library.shopping_lists.append({"id": "old", "name": "Week of 14 Nov 2026"})
+    doomed = p["weeks"][0]["days"][2]["recipe_id"]
+    library.fail_list_recipe_ids.add(doomed)
+
+    result = planning.commit_plan(library, SETTINGS, p, create_shopping_list=True)
+
+    assert result["created"] == 10
+    assert any("could not be built" in w["message"] and "left as it was" in w["message"] for w in result["warnings"])
     assert "shopping_list_id" not in result["weeks"][0] and "shopping_list_id" in result["weeks"][1]
+    # The old list survives and the half-built one is gone.
+    assert [sl["id"] for sl in library.shopping_lists if sl["name"] == "Week of 14 Nov 2026"] == ["old"]
 
 
 def test_preview_can_say_which_shopping_lists_saving_would_replace(library):
@@ -428,6 +446,84 @@ def test_shopping_list_scales_kept_dinners_for_the_household(mealie):
               if i["shoppingListId"] == week["shopping_list_id"]}
     assert scales["roast"] == SETTINGS.scale_factor(2) == 1.75  # not 1.0
     assert {v for k, v in scales.items() if k != "roast"} == {0.88}
+
+
+def _week_with_dinners(mealie):
+    roast = mealie.add_recipe("Big Roast", servings=2, ingredients=["roast", "salt"])
+    stew = mealie.add_recipe("Stew", ingredients=["beef"])
+    later = mealie.add_recipe("Later", ingredients=["not this week"])
+    lunch = mealie.add_recipe("Sandwich", dinner=False, ingredients=["bread"])
+    mealie.add_plan(START, roast)
+    mealie.add_plan(START + timedelta(days=5), stew)  # a Thursday, not a planned weekday
+    mealie.add_plan(START + timedelta(days=2), lunch, entry_type="lunch")
+    mealie.add_plan(START + timedelta(days=3), title="Eat out")  # a note with no recipe
+    mealie.add_plan(START + timedelta(days=7), later)  # next week
+    return roast, stew
+
+
+def _items(mealie, list_id):
+    return {i["food"]["name"]: i["scale"] for i in mealie.shopping_items if i["shoppingListId"] == list_id}
+
+
+def test_rebuild_shopping_list_uses_the_dinners_in_the_week_and_replaces_the_old_list(mealie):
+    _week_with_dinners(mealie)
+    name = planning.shopping_list_name(START)
+    old = mealie.create_shopping_list(name)
+
+    result = planning.rebuild_shopping_list(mealie, SETTINGS, START)
+
+    assert result["shopping_list_name"] == name and result["dinners"] == 2
+    assert result["replaced"] == [name] and result["undeleted"] == []
+    assert [sl["name"] for sl in mealie.shopping_lists] == [name] and mealie.shopping_lists[0]["id"] != old["id"]
+    assert _items(mealie, result["shopping_list_id"]) == {"roast": SETTINGS.scale_factor(2), "beef": SETTINGS.scale_factor(4)}
+    assert result["staples_removed"] == 1  # salt
+    assert len(mealie.mealplans) == 5  # nothing planned or removed
+
+
+def test_rebuild_shopping_list_replaces_a_list_named_after_another_day_of_the_week(mealie):
+    """A plan started on the Monday named its list after that Monday."""
+    _week_with_dinners(mealie)
+    monday = mealie.create_shopping_list(planning.shopping_list_name(START + timedelta(days=2)))
+    next_week = mealie.create_shopping_list(planning.shopping_list_name(START + timedelta(days=7)))
+    other = mealie.create_shopping_list("Party")
+
+    result = planning.rebuild_shopping_list(mealie, SETTINGS, START)
+
+    assert result["replaced"] == [monday["name"]]
+    assert sorted(sl["name"] for sl in mealie.shopping_lists) == sorted(
+        [planning.shopping_list_name(START), next_week["name"], other["name"]])
+
+
+def test_rebuild_shopping_list_leaves_off_days_before_from_date(mealie):
+    _week_with_dinners(mealie)
+    result = planning.rebuild_shopping_list(mealie, SETTINGS, START, from_date=START + timedelta(days=1))
+    assert result["dinners"] == 1 and _items(mealie, result["shopping_list_id"]) == {"beef": SETTINGS.scale_factor(4)}
+    # A from_date before the week changes nothing; one after the last dinner leaves nothing to buy.
+    assert planning.rebuild_shopping_list(mealie, SETTINGS, START, from_date=START - timedelta(days=3))["dinners"] == 2
+    with pytest.raises(PlanningError, match="from today onward"):
+        planning.rebuild_shopping_list(mealie, SETTINGS, START, from_date=START + timedelta(days=6))
+
+
+def test_rebuild_shopping_list_that_fails_keeps_the_old_list(mealie):
+    _, stew = _week_with_dinners(mealie)
+    old = mealie.create_shopping_list(planning.shopping_list_name(START))
+    mealie.fail_list_recipe_ids.add(stew["id"])
+
+    with pytest.raises(PlanningError, match="could not be built.*existing list was left as it was"):
+        planning.rebuild_shopping_list(mealie, SETTINGS, START)
+    assert [sl["id"] for sl in mealie.shopping_lists] == [old["id"]]  # and no half-built list
+
+    mealie.fail_list_recipe_ids.clear()
+    mealie.fail_delete_ids.add(old["id"])  # built, but the old one can't be deleted
+    result = planning.rebuild_shopping_list(mealie, SETTINGS, START)
+    assert result["undeleted"] == [old["name"]] and len(mealie.shopping_lists) == 2
+
+
+def test_rebuild_shopping_list_refuses_an_empty_week(mealie):
+    mealie.add_plan(START, title="Eat out")
+    with pytest.raises(PlanningError, match="nothing to put on a shopping list"):
+        planning.rebuild_shopping_list(mealie, SETTINGS, START)
+    assert mealie.shopping_lists == []
 
 
 def test_dinners_on_days_the_plan_does_not_fill_are_not_proposed_again(library):

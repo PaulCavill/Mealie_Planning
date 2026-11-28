@@ -1,8 +1,10 @@
 """Plan: the calendar, generating a plan (preview -> adjust -> save) and
-swapping or removing one day's dinner."""
+swapping or removing one day's dinner, and rebuilding a week's shopping list."""
 from __future__ import annotations
 
+import threading
 from datetime import date, timedelta
+from urllib.parse import urlencode
 
 import requests
 from fastapi import APIRouter, Form, Request
@@ -59,6 +61,7 @@ def _calendar(client, settings: Settings, first: date, today: date) -> dict:
     by_date: dict[str, list[dict]] = {}
     for entry in planning.get_plan_range(client, first, last):
         by_date.setdefault(entry["date"], []).append(entry)
+    lists = client.list_shopping_lists()
 
     weeks = []
     for w in range(CALENDAR_WEEKS):
@@ -81,6 +84,14 @@ def _calendar(client, settings: Settings, first: date, today: date) -> dict:
             "start": week_start,
             "end": week_start + timedelta(days=6),
             "is_current": week_start <= today <= week_start + timedelta(days=6),
+            # What the Shopping list button would use and replace: dinners with
+            # a recipe from today onward, and the lists already made for the week.
+            "list_dinners": sum(
+                1 for d in days if not d["is_past"]
+                for e in by_date.get(d["iso"], []) if e["entry_type"] == planning.DINNER and e.get("recipe_id")),
+            "list_from_today": week_start < today,
+            "list_replaces": " and ".join(
+                f"\u201c{sl.get('name')}\u201d" for sl in planning.shopping_lists_for_week(lists, week_start)),
             "days": days,
             "planned": sum(1 for d in days if d["dinner"]),
         })
@@ -100,12 +111,14 @@ def _calendar_start(settings: Settings, start: str | None, today: date) -> date:
 
 
 @router.get("/")
-def plan_home(request: Request, start: str | None = None):
+def plan_home(request: Request, start: str | None = None, built: str | None = None,
+              dinners: str | None = None, staples: str | None = None, old: str | None = None):
     client = deps.get_client()
     settings = deps.get_settings()
     today = date.today()
     return deps.render(request, "plan/index.html", {
         "active": "plan",
+        "notice": _built_notice(built, dinners, staples, old),
         "cal": _calendar(client, settings, _calendar_start(settings, start, today), today),
         "default_start": planning.next_week_start(settings, today).isoformat(),
         "plan_summary": _plan_summary(settings),
@@ -178,6 +191,58 @@ def remove(request: Request, date: str = Form(...), entry_id: str = Form(...), s
     return deps.render(request, "plan/_calendar.html", {
         "cal": _calendar(client, settings, _calendar_start(settings, start or None, today), today),
         "changed": target.isoformat(),
+    })
+
+
+# --- rebuild one week's shopping list -------------------------------------------
+
+# One rebuild at a time: two at once would delete each other's half-built list.
+_list_lock = threading.Lock()
+
+
+def _built_message(name: str, dinners: int, staples: int, undeleted: bool) -> str:
+    message = f"Shopping list \u201c{name}\u201d built from {dinners} dinner{'s' if dinners != 1 else ''}."
+    if staples:
+        message += f" {staples} pantry staple{'s were' if staples != 1 else ' was'} left off."
+    if undeleted:
+        message += " The older list for this week could not be deleted; delete it in Mealie."
+    return message
+
+
+def _built_notice(built: str | None, dinners: str | None, staples: str | None, old: str | None) -> str | None:
+    """The message for a rebuild made without HTMX, carried through the redirect."""
+    if not built:
+        return None
+    try:
+        week_start = date.fromisoformat(built)
+    except ValueError:
+        return None
+    return _built_message(planning.shopping_list_name(week_start), deps.small_int(dinners) or 0,
+                          deps.small_int(staples) or 0, bool(old))
+
+
+@router.post("/plan/shopping-list")
+def rebuild_shopping_list(request: Request, week: str = Form(...), start: str = Form("")):
+    client = deps.get_client()
+    settings = deps.get_settings()
+    week_start = _week_floor(settings, _parse_date(week))
+    today = _today()
+    if week_start + timedelta(days=6) < today:
+        raise PlanningError("That week is in the past, so its shopping list can't be rebuilt here.")
+    if not _list_lock.acquire(blocking=False):
+        raise PlanningError("A shopping list is already being built. Wait for it to finish, then try again.")
+    try:
+        result = planning.rebuild_shopping_list(client, settings, week_start, from_date=today)
+    finally:
+        _list_lock.release()
+    if not deps.is_htmx(request):
+        query = {"start": start, "built": week_start.isoformat(), "dinners": result["dinners"],
+                 "staples": result["staples_removed"], "old": "1" if result["undeleted"] else ""}
+        return RedirectResponse("/?" + urlencode({k: v for k, v in query.items() if v}), status_code=303)
+    return deps.render(request, "plan/_calendar.html", {
+        "cal": _calendar(client, settings, _calendar_start(settings, start or None, today), today),
+        "toast": {"kind": "ok", "message": _built_message(result["shopping_list_name"], result["dinners"],
+                                                          result["staples_removed"], bool(result["undeleted"]))},
     })
 
 
