@@ -49,3 +49,7 @@ Click **Back to the plan**. The calendar shows four weeks at a time; use **Earli
 Plans change. Click **Swap** on any day that is not in the past, then pick a replacement. Recipes already planned in the next six weeks are hidden. On an empty day the button says **Add** and works the same way.
 
 Swapping changes the meal plan only. A shopping list that was already created is not updated.
+
+## 8. Rebuild a week's shopping list
+
+After changing a week, click **Shopping list** next to that week's heading on the calendar and confirm. The list for that week (for example "Week of 28 Nov 2026") is built again from the dinners now on the calendar, on any day of the week. Nothing is planned, so empty days stay empty. The old list is replaced, so anything you ticked off or added to it by hand is lost.

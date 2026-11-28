@@ -6,7 +6,9 @@ The repository has no git tags yet. The version numbers below are labels for the
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- **Rebuild a week's shopping list.** Each current or upcoming week on the Plan calendar that has dinners now has a **Shopping list** button. It asks you to confirm, then builds that week's list in Mealie from the dinners already on the calendar, replacing a list with the same name. It plans nothing: empty days stay empty, and dinners on any weekday (including ones added by hand) are included. Each dinner is scaled for the household and pantry staples are left off, as when saving a plan.
 
 ## [2.0.0] - 2026-11-14
 

@@ -1,5 +1,5 @@
 """Plan: the calendar, generating a plan (preview -> adjust -> save) and
-swapping one day's dinner."""
+swapping one day's dinner and rebuilding a week's shopping list."""
 from __future__ import annotations
 
 from datetime import date, timedelta
@@ -81,6 +81,8 @@ def _calendar(client, settings: Settings, first: date, today: date) -> dict:
             "start": week_start,
             "end": week_start + timedelta(days=6),
             "is_current": week_start <= today <= week_start + timedelta(days=6),
+            "is_past": week_start + timedelta(days=6) < today,
+            "list_name": planning.shopping_list_name(week_start),
             "days": days,
             "planned": sum(1 for d in days if d["dinner"]),
         })
@@ -164,6 +166,24 @@ def swap(request: Request, date: str = Form(...), recipe_id: str = Form(...), st
         "cal": _calendar(client, settings, _calendar_start(settings, start or None, today), today),
         "changed": target.isoformat(),
     })
+
+
+# --- rebuild one week's shopping list -------------------------------------------
+
+@router.post("/plan/shopping-list")
+def rebuild_shopping_list(request: Request, week: str = Form(...), start: str = Form("")):
+    client = deps.get_client()
+    settings = deps.get_settings()
+    week_start = _week_floor(settings, _parse_date(week))
+    result = planning.rebuild_shopping_list(client, settings, week_start)
+    if not deps.is_htmx(request):
+        return RedirectResponse("/" + (f"?start={start}" if start else ""), status_code=303)
+    dinners = result["dinners"]
+    message = f"Shopping list \u201c{result['shopping_list_name']}\u201d built from {dinners} dinner{'s' if dinners != 1 else ''}."
+    if result["staples_removed"]:
+        staples = result["staples_removed"]
+        message += f" {staples} pantry staple{'s were' if staples != 1 else ' was'} left off."
+    return deps.toast(request, message, kind="ok")
 
 
 def _today() -> date:

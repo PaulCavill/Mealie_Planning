@@ -412,6 +412,45 @@ def _build_shopping_list(
     return {"shopping_list_id": list_id, "shopping_list_name": name, "staples_removed": removed}
 
 
+def rebuild_shopping_list(
+    client: MealieClient,
+    settings: Settings,
+    week_start: date,
+    progress: Progress | None = None,
+) -> dict:
+    """Build the shopping list for the week starting `week_start` from the
+    dinners in Mealie for those seven days, replacing a list of the same name.
+
+    Unlike saving a plan, this plans nothing: it uses every dinner already in
+    the week, on any weekday, and leaves empty days empty. Each dinner is
+    scaled for the household from its recipe's servings. Raises PlanningError
+    if the week has no dinners.
+
+    Returns {"shopping_list_id", "shopping_list_name", "staples_removed", "dinners"}.
+    """
+    week_end = week_start + timedelta(days=6)
+    entries = []
+    for e in sorted(_dinners(client, week_start, week_end), key=lambda e: e["date"]):
+        recipe = e.get("recipe") or {}
+        if not recipe.get("id"):
+            continue  # a note with no recipe has no ingredients
+        entries.append({"date": e["date"], "recipe_id": recipe["id"],
+                        "scale_factor": settings.scale_factor(recipe.get("recipeServings"))})
+    if not entries:
+        raise PlanningError(
+            f"There are no dinners with a recipe in the week of {week_start.strftime('%d %b %Y')}, "
+            "so there is nothing to put on a shopping list."
+        )
+    try:
+        result = _build_shopping_list(client, settings, week_start, entries, progress)
+    except Exception as e:
+        raise PlanningError(
+            f"The shopping list for the week of {week_start.strftime('%d %b %Y')} could not be built "
+            f"({_reason(e)}). Check the list in Mealie, then try again."
+        ) from e
+    return {**result, "dinners": len(entries)}
+
+
 def _reason(error: Exception) -> str:
     """Why a single write to Mealie failed, short enough to sit in a sentence."""
     response = getattr(error, "response", None)
@@ -548,7 +587,7 @@ def commit_plan(
                 warnings.append({"date": None,
                                  "message": f"The shopping list for the week of {week_start.strftime('%d %b %Y')} "
                                             f"could not be built ({_reason(e)}). The dinners are saved; check the "
-                                            "list in Mealie, or generate a plan for that week again to rebuild it."})
+                                            "list in Mealie, or use Shopping list on that week of the Plan calendar to rebuild it."})
 
     return {"weeks": weeks, "created": created, "failed": failed, "deleted": deleted, "warnings": warnings}
 

@@ -404,6 +404,37 @@ def test_shopping_list_scales_kept_dinners_for_the_household(mealie):
     assert {v for k, v in scales.items() if k != "roast"} == {0.88}
 
 
+def test_rebuild_shopping_list_uses_the_dinners_in_the_week_and_replaces_the_old_list(mealie):
+    roast = mealie.add_recipe("Big Roast", servings=2, ingredients=["roast", "salt"])
+    stew = mealie.add_recipe("Stew", ingredients=["beef"])
+    later = mealie.add_recipe("Later", ingredients=["not this week"])
+    lunch = mealie.add_recipe("Sandwich", dinner=False, ingredients=["bread"])
+    mealie.add_plan(START, roast)
+    mealie.add_plan(START + timedelta(days=5), stew)  # a Thursday, not a planned weekday
+    mealie.add_plan(START + timedelta(days=2), lunch, entry_type="lunch")
+    mealie.add_plan(START + timedelta(days=3), title="Eat out")  # a note with no recipe
+    mealie.add_plan(START + timedelta(days=7), later)  # next week
+    name = planning.shopping_list_name(START)
+    old = mealie.create_shopping_list(name)
+
+    result = planning.rebuild_shopping_list(mealie, SETTINGS, START)
+
+    assert result["shopping_list_name"] == name and result["dinners"] == 2
+    assert [sl["name"] for sl in mealie.shopping_lists] == [name] and mealie.shopping_lists[0]["id"] != old["id"]
+    items = {i["food"]["name"]: i["scale"] for i in mealie.shopping_items
+             if i["shoppingListId"] == result["shopping_list_id"]}
+    assert items == {"roast": SETTINGS.scale_factor(2), "beef": SETTINGS.scale_factor(4)}
+    assert result["staples_removed"] == 1  # salt
+    assert len(mealie.mealplans) == 5  # nothing planned or removed
+
+
+def test_rebuild_shopping_list_refuses_an_empty_week(mealie):
+    mealie.add_plan(START, title="Eat out")
+    with pytest.raises(PlanningError, match="nothing to put on a shopping list"):
+        planning.rebuild_shopping_list(mealie, SETTINGS, START)
+    assert mealie.shopping_lists == []
+
+
 def test_dinners_on_days_the_plan_does_not_fill_are_not_proposed_again(library):
     # A Thursday added by hand in the first week, and a Friday in the week between the two planned ones.
     for i in range(12, 18):  # enough spare recipes that a re-roll always has an unused one

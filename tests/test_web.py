@@ -231,6 +231,22 @@ def test_swap_replaces_a_planned_dinner(web, mealie):
     assert now["recipe"]["id"] == replacement["id"] and now["id"] != entry["id"]
 
 
+def test_rebuild_shopping_list_for_a_week(web, mealie):
+    today = date.today()
+    entry = next(e for e in mealie.list_meal_plans(today, None) if e["entryType"] == "dinner" and e.get("recipe"))
+    assert "Build the shopping list for" in web.get("/").text
+
+    built = web.post("/plan/shopping-list", data={"week": entry["date"]}, headers=HTMX)
+    assert built.status_code == 200 and "toast-ok" in built.text and "built from" in built.text
+    assert built.headers["HX-Retarget"] == "#toast"
+    lists = lambda: sorted(sl["name"] for sl in mealie.list_shopping_lists())  # noqa: E731
+    before = lists()
+    assert any(n.startswith("Week of ") for n in before)
+
+    again = web.post("/plan/shopping-list", data={"week": entry["date"]}, headers=HTMX)
+    assert "toast-ok" in again.text and lists() == before  # replaced, not duplicated
+
+
 def test_swap_with_an_unknown_recipe_leaves_the_dinner_in_place(web, mealie):
     today = date.today()
     entry = next(e for e in mealie.list_meal_plans(today, None) if e["entryType"] == "dinner" and e.get("recipe"))
