@@ -27,7 +27,7 @@ It runs as one Docker container next to Mealie. Everything it plans is stored in
 
 | Page | What you do there |
 |---|---|
-| **Plan** | See four weeks of dinners. Generate a plan, preview it, re-roll or hand-pick any day, then save it to Mealie with optional shopping lists. Swap or add a dinner on any day later, and rebuild a week's shopping list from what is on the calendar. |
+| **Plan** | See four weeks of dinners. Generate a plan, preview it, re-roll or hand-pick any day, then save it to Mealie with optional shopping lists. Swap, add or remove a dinner on any day later, and rebuild a week's shopping list from what is on the calendar. |
 | **Recipes** | Mark which recipes are dinners and rate each one for effort, 1 (very quick) to 5 (time-intensive). Changes save as you click. |
 | **Generate** | Ask Claude for a batch of new dinner recipes, review them, and import the ones you tick. Or import recipes from web addresses with Mealie's own scraper. |
 | **Images** | Search the web (DuckDuckGo) for a better cover photo for a recipe, or paste an image address. |
@@ -320,7 +320,7 @@ Mealie_Planning/
 │   ├── templates/          # One folder per page
 │   └── static/             # app.css, app.js, htmx.min.js, icons
 ├── core/                   # The logic; returns data, never prints or prompts
-│   ├── planning.py         # Preview, re-roll, save, shopping lists, swap, rebuild a list
+│   ├── planning.py         # Preview, re-roll, save, shopping lists, swap, remove, rebuild a list
 │   ├── recipes.py          # Listing, dinner/effort tags, ingredient parsing, URL import
 │   ├── generate.py         # Claude recipe generation and import
 │   ├── images.py           # Image search and upload

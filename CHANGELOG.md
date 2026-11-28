@@ -8,11 +8,16 @@ The repository has no git tags yet. The version numbers below are labels for the
 
 ### Added
 
+- **Remove a planned dinner.** Each upcoming day on the Plan calendar that has a dinner now has a **Remove** button next to **Swap**. It asks you to confirm, then deletes that dinner from Mealie and leaves the day empty. Only the dinner named in the confirmation is deleted; other entries on the day, such as a lunch or a second dinner, are kept.
 - **Rebuild a week's shopping list.** Each current or upcoming week on the Plan calendar that has dinners now has a **Shopping list** button. It asks you to confirm, then builds that week's list in Mealie from the dinners already on the calendar and replaces the list already made for that week, whichever day of the week that list is named after. It plans nothing: empty days stay empty, and dinners on any weekday (including ones added by hand) are included. For the current week, dinners on days before today are left off. Each dinner is scaled for the household and pantry staples are left off, as when saving a plan.
 
 ### Changed
 
 - **A shopping list is now built before the one it replaces is deleted.** This applies when saving a plan and when rebuilding a week's list. If building fails part-way, the half-built list is removed and the existing list is left as it was. Before, the existing list was deleted first and a failure left a partial list.
+
+### Fixed
+
+- **Past days can no longer be changed from a stale page.** Swap and Remove now refuse a day that is already in the past, for example from a Plan page left open overnight.
 
 ## [2.0.0] - 2026-11-14
 
