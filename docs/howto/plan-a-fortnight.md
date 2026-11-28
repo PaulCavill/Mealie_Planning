@@ -1,6 +1,6 @@
 # Plan a fortnight
 
-Generate two weeks of dinners, adjust them, save them to Mealie with shopping lists, and swap a day later.
+Generate two weeks of dinners, adjust them, save them to Mealie with shopping lists, and swap or remove a day later.
 
 [Back to the README](../../README.md) · Next: [Add new recipes](add-new-recipes.md)
 
@@ -48,4 +48,6 @@ Click **Back to the plan**. The calendar shows four weeks at a time; use **Earli
 
 Plans change. Click **Swap** on any day that is not in the past, then pick a replacement. Recipes already planned in the next six weeks are hidden. On an empty day the button says **Add** and works the same way.
 
-Swapping changes the meal plan only. A shopping list that was already created is not updated.
+To leave a day with no dinner, click **Remove** under **Swap** and confirm. The dinner is deleted from Mealie and the day shows **Add** again.
+
+Swapping and removing change the meal plan only. A shopping list that was already created is not updated.

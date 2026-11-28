@@ -6,7 +6,7 @@ import socket
 import sys
 import threading
 import time
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -229,6 +229,34 @@ def test_swap_replaces_a_planned_dinner(web, mealie):
     assert swapped.status_code == 200 and swapped.text.lstrip().startswith('<section id="calendar"')
     now = dinners(mealie, [entry["date"]])[entry["date"]]
     assert now["recipe"]["id"] == replacement["id"] and now["id"] != entry["id"]
+
+
+def test_remove_clears_a_planned_dinner(web, mealie):
+    today = date.today()
+    entry = next(e for e in mealie.list_meal_plans(today, None) if e["entryType"] == "dinner" and e.get("recipe"))
+    page = web.get("/").text
+    assert "Remove the dinner on" in page and f'"entry_id": {json.dumps(entry["id"])}' in page
+    form = {"date": entry["date"], "entry_id": entry["id"]}
+
+    removed = web.post("/plan/remove", data=form, headers=HTMX)
+    assert removed.status_code == 200 and removed.text.lstrip().startswith('<section id="calendar"')
+    assert entry["date"] not in dinners(mealie, [entry["date"]])
+
+    again = web.post("/plan/remove", data=form, headers=HTMX)  # a stale page
+    assert "no longer planned" in again.text and again.headers["HX-Retarget"] == "#toast"
+
+
+def test_past_days_cannot_be_removed_or_swapped(web, mealie):
+    yesterday = date.today() - timedelta(days=1)
+    recipe = mealie.list_dinner_recipes()[0]
+    entry = mealie.add_meal_plan_entry(plan_date=yesterday, entry_type="dinner", recipe_id=recipe["id"])
+    day = yesterday.isoformat()
+
+    refused = web.post("/plan/remove", data={"date": day, "entry_id": entry["id"]}, headers=HTMX)
+    assert "is in the past" in refused.text
+    refused = web.post("/plan/swap", data={"date": day, "recipe_id": mealie.list_dinner_recipes()[1]["id"]}, headers=HTMX)
+    assert "is in the past" in refused.text
+    assert dinners(mealie, [day])[day]["id"] == entry["id"]
 
 
 def test_swap_with_an_unknown_recipe_leaves_the_dinner_in_place(web, mealie):
